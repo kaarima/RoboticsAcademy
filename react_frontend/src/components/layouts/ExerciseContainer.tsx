@@ -17,6 +17,7 @@ import { StyledExerciseContainer } from "Styles/layouts/ExerciseContainer.styles
 import { getHalGuiMethods } from "Helpers/editor";
 import { clearTimeouts, subscribe, unsubscribe } from "Helpers/utils";
 import { fileExplorer } from "Helpers/explorer";
+import { binaryFilePreview, isBinaryReadError } from "Helpers/binaryFile";
 import getTools from "Helpers/tools";
 
 const base_file = {
@@ -57,6 +58,8 @@ const ExerciseContainer = ({
   );
   const userRef = useRef<string | undefined>(undefined);
   const addressRef = useRef<string>(`ws://127.0.0.1:7163`);
+  // Files the backend could not read as text, keyed by path
+  const binaryFiles = useRef<Set<string>>(new Set());
 
   const getWorldList = async (project: string) => {
     const list = await listWorlds(project);
@@ -136,11 +139,25 @@ const ExerciseContainer = ({
 
   const editorApi: ExtraApi = {
     file: {
-      get: (project: string, file: Entry) => {
-        //TODO: allow binary support
-        return getFile(project, file.path);
+      get: async (project: string, file: Entry) => {
+        try {
+          const content = await getFile(project, file.path);
+          binaryFiles.current.delete(file.path);
+          return content;
+        } catch (e: unknown) {
+          if (!isBinaryReadError(e)) {
+            throw e;
+          }
+          // Binary files (e.g. ONNX models) are shown as a short note
+          binaryFiles.current.add(file.path);
+          return binaryFilePreview(file.name);
+        }
       },
-      save: (project: string, file: Entry, content: string) => {
+      save: async (project: string, file: Entry, content: string) => {
+        // Never write the preview note over a binary file
+        if (binaryFiles.current.has(file.path)) {
+          return;
+        }
         return saveFile(project, file.path, content);
       },
     },
