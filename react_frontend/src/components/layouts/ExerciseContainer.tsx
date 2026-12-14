@@ -1,5 +1,5 @@
 /* eslint-disable react/react-in-jsx-scope */
-import { type ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 
 import {
   getFile,
@@ -11,6 +11,7 @@ import {
 } from "Api";
 import { ExerciseHeader } from "Components/headers";
 import Frequencies from "Components/statusBar/Frequencies";
+import { binaryFilePreview, isBinaryReadError } from "Helpers/binaryFile";
 import { getHalGuiMethods } from "Helpers/editor";
 import { fileExplorer } from "Helpers/explorer";
 import { zipCodeFiles, zipHelperFiles } from "Helpers/utils";
@@ -62,6 +63,8 @@ const ExerciseContainer = ({
   children: ReactNode;
 }) => {
   const { warning } = useError();
+  // Files the backend could not read as text, keyed by path
+  const binaryFiles = useRef<Set<string>>(new Set());
 
   async function loadFiles(files: Entry[], user?: string) {
     const zip = new JSZip();
@@ -104,11 +107,30 @@ const ExerciseContainer = ({
 
   const editorApi: ExtraApi = {
     file: {
-      get: (project: string, file: Entry, user?: string) => {
-        //TODO: allow binary support
-        return getFile(project, file.path, user);
+      get: async (project: string, file: Entry, user?: string) => {
+        try {
+          const content = await getFile(project, file.path, user);
+          binaryFiles.current.delete(file.path);
+          return content;
+        } catch (e: unknown) {
+          if (!isBinaryReadError(e)) {
+            throw e;
+          }
+          // Binary files (e.g. ONNX models) are shown as a short note
+          binaryFiles.current.add(file.path);
+          return binaryFilePreview(file.name);
+        }
       },
-      save: (project: string, file: Entry, content: string, user?: string) => {
+      save: async (
+        project: string,
+        file: Entry,
+        content: string,
+        user?: string,
+      ) => {
+        // Never write the preview note over a binary file
+        if (binaryFiles.current.has(file.path)) {
+          return;
+        }
         return saveFile(project, file.path, content, user);
       },
     },
