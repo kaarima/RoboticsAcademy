@@ -87,14 +87,20 @@ class FAL(ABC):
 
     @abstractmethod
     def write(self, path: str, content):
-        """Overwrite an existing text file at path. Raises ResourceNotExists if missing."""
+        """Overwrite an existing text file at path. Raises InvalidPath or ResourceNotExists."""
+        if ".." in path:
+            raise InvalidPath(path)
+
         size = self.exists(path)
         if size < 0:
             raise ResourceNotExists(path)
 
     @abstractmethod
     def write_binary(self, path: str, content):
-        """Overwrite an existing binary file at path. Raises ResourceNotExists if missing."""
+        """Overwrite an existing binary file at path. Raises InvalidPath or ResourceNotExists."""
+        if ".." in path:
+            raise InvalidPath(path)
+
         size = self.exists(path)
         if size < 0:
             raise ResourceNotExists(path)
