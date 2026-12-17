@@ -164,6 +164,45 @@ class FALRATests(TestCase):
         with self.assertRaises(InvalidPath):
             self.fal.read(os.path.join(self.tmp, "../etc/passwd"))
 
+    def _outside_file(self):
+        """Create a file next to the test folder, outside of it."""
+        outside_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside_dir, True)
+        path = os.path.join(outside_dir, "outside.py")
+        with open(path, "w") as f:
+            f.write("original")
+        relative = os.path.relpath(path, self.tmp)
+        self.assertTrue(relative.startswith(".."))
+        return path, os.path.join(self.tmp, relative)
+
+    def test_write_raises_on_path_traversal(self):
+        real_path, traversal_path = self._outside_file()
+        with self.assertRaises(InvalidPath):
+            self.fal.write(traversal_path, "changed")
+        with open(real_path) as f:
+            self.assertEqual(f.read(), "original")
+
+    def test_write_binary_raises_on_path_traversal(self):
+        real_path, traversal_path = self._outside_file()
+        with self.assertRaises(InvalidPath):
+            self.fal.write_binary(traversal_path, b"changed")
+        with open(real_path) as f:
+            self.assertEqual(f.read(), "original")
+
+    def test_renamefile_raises_on_source_path_traversal(self):
+        real_path, traversal_path = self._outside_file()
+        with self.assertRaises(InvalidPath):
+            self.fal.renamefile(traversal_path, os.path.join(self.tmp, "moved.py"))
+        self.assertTrue(os.path.isfile(real_path))
+        self.assertEqual(self.fal.exists(os.path.join(self.tmp, "moved.py")), -1)
+
+    def test_renamedir_raises_on_source_path_traversal(self):
+        real_path, traversal_path = self._outside_file()
+        traversal_dir = os.path.dirname(traversal_path)
+        with self.assertRaises(InvalidPath):
+            self.fal.renamedir(traversal_dir, os.path.join(self.tmp, "moved"))
+        self.assertTrue(os.path.isfile(real_path))
+
 
 # ---------------------------------------------------------------------------
 # Exception Unit Tests
@@ -404,6 +443,44 @@ class FileManagementViewTests(TestCase):
             },
         )
         self.assertEqual(response.status_code, 403)
+
+    def test_save_file_path_traversal_rejected(self):
+        # A file in another exercise folder, next to this one
+        other_dir = os.path.join(self.tmp, "filesystem", "other_ex")
+        os.makedirs(other_dir, exist_ok=True)
+        other_file = os.path.join(other_dir, "academy.py")
+        with open(other_file, "w") as f:
+            f.write("# other")
+
+        response = self.client.post(
+            "/academy/save_file/",
+            {
+                "project": "file_test_ex",
+                "filename": "../other_ex/academy.py",
+                "content": "print('changed')",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        with open(other_file) as f:
+            self.assertEqual(f.read(), "# other")
+
+    def test_rename_file_source_path_traversal_rejected(self):
+        other_dir = os.path.join(self.tmp, "filesystem", "other_ex")
+        os.makedirs(other_dir, exist_ok=True)
+        other_file = os.path.join(other_dir, "academy.py")
+        with open(other_file, "w") as f:
+            f.write("# other")
+
+        response = self.client.post(
+            "/academy/rename_file/",
+            {
+                "project_id": "file_test_ex",
+                "path": "../other_ex/academy.py",
+                "rename_to": "stolen.py",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(os.path.isfile(other_file))
 
 
 class GetHelperFileViewTests(TestCase):
