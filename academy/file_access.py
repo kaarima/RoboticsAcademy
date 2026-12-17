@@ -171,6 +171,9 @@ class FAL(ABC):
     @abstractmethod
     def renamefile(self, old_path: str, new_path: str):
         """Rename a file from old_path to new_path. Raises InvalidPath, ResourceNotExists, or ResourceAlreadyExists."""
+        if ".." in old_path:
+            raise InvalidPath(old_path)
+
         if ".." in new_path:
             raise InvalidPath(new_path)
 
@@ -183,6 +186,9 @@ class FAL(ABC):
     @abstractmethod
     def renamedir(self, old_path: str, new_path: str):
         """Rename a directory from old_path to new_path. Raises InvalidPath, ResourceNotExists, or ResourceAlreadyExists."""
+        if ".." in old_path:
+            raise InvalidPath(old_path)
+
         if ".." in new_path:
             raise InvalidPath(new_path)
 
